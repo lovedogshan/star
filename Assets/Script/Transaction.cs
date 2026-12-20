@@ -4,8 +4,12 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro; // 增加对 TextMeshPro 的支持
 
+public enum TradeItemSource { Unspecified, Shop, Cargo }
+
 public class Transaction : MonoBehaviour
 {
+    public TradeItemSource SelectedSource { get; private set; }
+    public int MaxAvailableQuantity => GetMaxAvailableQuantity();
     [Header("=== 交易 UI 绑定 ===")]
     public string currentSelectedItemID; // 当前选中的物品 ID
     public int transactionQuantity = 1;  // 每次交易的数量，默认 1
@@ -19,23 +23,27 @@ public class Transaction : MonoBehaviour
     // 获取当前选中物品在商店或货舱中的最大可用数量
     private int GetMaxAvailableQuantity()
     {
-        if (string.IsNullOrEmpty(currentSelectedItemID)) return 1;
+        if (string.IsNullOrEmpty(currentSelectedItemID) || !TraderManager.Instance) return 1;
+        int cargoAvailable = TraderManager.Instance.PlayerHold ? TraderManager.Instance.PlayerHold.Available(currentSelectedItemID) : 0;
 
-        // 检查商店库存
+        if (SelectedSource == TradeItemSource.Cargo) return cargoAvailable;
+
+        // 选中商店商品时按商店库存限制，选中船舱物资时按船舱可用量限制。
         if (TraderManager.Instance.currentShop != null)
         {
-            var shopEntry = TraderManager.Instance.currentShop.itemList.Find(e => e.itemData != null && e.itemData.itemID == currentSelectedItemID);
-            if (shopEntry != null) return shopEntry.count;
+            int shopAvailable = 0;
+            foreach (var entry in TraderManager.Instance.currentShop.itemList)
+                if (entry != null && entry.itemData && entry.itemData.itemID == currentSelectedItemID)
+                    shopAvailable += entry.count;
+            if (SelectedSource == TradeItemSource.Shop) return shopAvailable;
+            return Mathf.Max(shopAvailable, cargoAvailable);
         }
 
         // 检查玩家货舱库存
-        if (TraderManager.Instance.playerCargo != null)
-        {
-            var cargoEntry = TraderManager.Instance.playerCargo.itemList.Find(e => e.itemData != null && e.itemData.itemID == currentSelectedItemID);
-            if (cargoEntry != null) return cargoEntry.count;
-        }
+        if (TraderManager.Instance.PlayerHold)
+            return TraderManager.Instance.PlayerHold.Available(currentSelectedItemID);
 
-        return 99; // 默认上限
+        return cargoAvailable;
     }
 
     // 增加交易数量
@@ -83,6 +91,12 @@ public class Transaction : MonoBehaviour
     // 供其他 UI 脚本（如 Slot）调用，更新当前选中的物品
     public void SetSelectedItemID(string itemID)
     {
+        SetSelectedItemID(itemID, TradeItemSource.Unspecified);
+    }
+
+    public void SetSelectedItemID(string itemID, TradeItemSource source)
+    {
+        SelectedSource = source;
         currentSelectedItemID = itemID;
         transactionQuantity = 1; // 切换物品时，数量重置为 1
         UpdateQuantityUI();      // 立即刷新显示
@@ -91,7 +105,7 @@ public class Transaction : MonoBehaviour
 
     public void OnBuyButtonClicked()
     {
-        if (string.IsNullOrEmpty(currentSelectedItemID))
+        if (string.IsNullOrEmpty(currentSelectedItemID) || !TraderManager.Instance)
         {
             Debug.LogWarning("[Transaction] 未选择任何物品！");
             return;
@@ -99,21 +113,21 @@ public class Transaction : MonoBehaviour
 
         TransactionResult result = TraderManager.Instance.BuyItem(currentSelectedItemID, transactionQuantity);
         
-        if (result == TransactionResult.Success)
+        if (result == TransactionResult.OrderCreated)
         {
-            Debug.Log($"[Transaction] 成功购买 {transactionQuantity} 个 {currentSelectedItemID}！");
+            Debug.Log($"[Transaction] 购买订单已建立：{transactionQuantity} 个 {currentSelectedItemID}，装入货舱后结算。");
             transactionQuantity = 1; // 交易成功后重置
             UpdateQuantityUI();
         }
         else
         {
-            Debug.LogError($"[Transaction] 购买失败：{result}");
+            Debug.LogWarning($"[Transaction] 购买失败：{TraderManager.Instance.LastReason}");
         }
     }
 
     public void OnSellButtonClicked()
     {
-        if (string.IsNullOrEmpty(currentSelectedItemID))
+        if (string.IsNullOrEmpty(currentSelectedItemID) || !TraderManager.Instance)
         {
             Debug.LogWarning("[Transaction] 未选择任何物品！");
             return;
@@ -121,15 +135,15 @@ public class Transaction : MonoBehaviour
 
         TransactionResult result = TraderManager.Instance.SellItem(currentSelectedItemID, transactionQuantity);
         
-        if (result == TransactionResult.Success)
+        if (result == TransactionResult.OrderCreated)
         {
-            Debug.Log($"[Transaction] 成功卖出 {transactionQuantity} 个 {currentSelectedItemID}！");
+            Debug.Log($"[Transaction] 出售订单已建立：{transactionQuantity} 个 {currentSelectedItemID}，送到商店后收款。");
             transactionQuantity = 1; // 交易成功后重置
             UpdateQuantityUI();
         }
         else
         {
-            Debug.LogError($"[Transaction] 卖出失败：{result}");
+            Debug.LogWarning($"[Transaction] 卖出失败：{TraderManager.Instance.LastReason}");
         }
     }
 }

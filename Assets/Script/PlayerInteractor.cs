@@ -10,6 +10,8 @@ public class PlayerInteractor : MonoBehaviour
     public LayerMask interactLayer;
 
     private IInteractable currentInteractable;
+    private readonly Collider2D[] interactionHits = new Collider2D[64];
+    private PersonCarry carry;
 
     private void Awake()
     {
@@ -17,6 +19,7 @@ public class PlayerInteractor : MonoBehaviour
         {
             interactLayer = Physics2D.AllLayers;
         }
+        TryGetComponent(out carry);
     }
 
     void Update()
@@ -38,19 +41,22 @@ public class PlayerInteractor : MonoBehaviour
     {
         IInteractable nearestInteractable = null;
 
-        Collider2D[] hits = Physics2D.OverlapCircleAll(transform.position, interactRadius, interactLayer);
+        int hitCount = Physics2D.OverlapCircleNonAlloc(transform.position, interactRadius, interactionHits, interactLayer);
 
         float nearestDistance = float.MaxValue;
 
-        foreach (var hit in hits)
+        for (int i = 0; i < hitCount; i++)
         {
-            IInteractable interactable = hit.GetComponent<IInteractable>();
-            if (interactable == null)
+            Collider2D hit = interactionHits[i];
+            if (!hit.TryGetComponent(out IInteractable interactable))
             {
                 interactable = hit.GetComponentInParent<IInteractable>();
             }
 
             if (interactable == null) continue;
+            PersonCarry hands = carry;
+            if (hands && hands.Cargo && !(interactable is CargoInventoryArea) && !(interactable is ShipCargoDockLink)) continue;
+            if ((!hands || !hands.Cargo) && interactable is CargoInventoryArea) continue;
 
             float dis = Vector2.Distance(transform.position, hit.transform.position);
             if (dis < nearestDistance)

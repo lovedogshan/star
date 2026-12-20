@@ -66,6 +66,13 @@ public class PathGrid : IFindPath
     public List<PathNode> GetNeighor(PathNode originNode, ISet<Vector2Int> temporarilyBlocked)
     {
         var getNodes = new List<PathNode>();
+        GetNeighboursNonAlloc(originNode, temporarilyBlocked, getNodes);
+        return getNodes;
+    }
+
+    public void GetNeighboursNonAlloc(PathNode originNode, ISet<Vector2Int> temporarilyBlocked, List<PathNode> getNodes)
+    {
+        getNodes.Clear();
         for (int i = -1; i < 2; i++)
         {
             for (int j = -1; j < 2; j++)
@@ -89,7 +96,9 @@ public class PathGrid : IFindPath
 
                 // Do not let a diagonal step pass through the corner of two blocked cells.
                 if (i != 0 && j != 0 &&
-                    (CheckCollision(PositionFromNode(originNode) + new Vector2Int(i, 0)) ||
+                    (!CheckBord(PositionFromNode(originNode) + new Vector2Int(i, 0)) ||
+                     !CheckBord(PositionFromNode(originNode) + new Vector2Int(0, j)) ||
+                     CheckCollision(PositionFromNode(originNode) + new Vector2Int(i, 0)) ||
                      CheckCollision(PositionFromNode(originNode) + new Vector2Int(0, j)) ||
                      IsTemporarilyBlocked(temporarilyBlocked, PositionFromNode(originNode) + new Vector2Int(i, 0)) ||
                      IsTemporarilyBlocked(temporarilyBlocked, PositionFromNode(originNode) + new Vector2Int(0, j))))
@@ -100,7 +109,6 @@ public class PathGrid : IFindPath
                 getNodes.Add(neighbour);
         }
         }
-        return getNodes;
     }
 
     private static bool IsTemporarilyBlocked(ISet<Vector2Int> temporarilyBlocked, Vector2Int position)

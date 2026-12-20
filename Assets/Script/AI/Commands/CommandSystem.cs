@@ -248,7 +248,12 @@ public sealed class CommandSystem : MonoBehaviour
         bool assignToIssuer = false,
         bool emergency = false)
     {
-        return Issue(new TaskCommand(task, type, displayName, issuer, isQueued, assignToIssuer, emergency));
+        CommandResult result = Issue(new TaskCommand(task, type, displayName, issuer, isQueued, assignToIssuer, emergency));
+        // Hauling providers register a source demand before issuing the command.
+        // A rejected command must release it so automatic hauling can discover it again.
+        if (!result.Succeeded && task is StockpileHaulTask haul && task.State == Constants.TaskState.unassign)
+            haul.AbortSafe();
+        return result;
     }
 
     public CommandResult CancelAt(Vector2 worldPosition, float radius = 1f)

@@ -50,6 +50,8 @@ public class AIBehavior : MonoBehaviour
 
     private void Update()
     {
+        if (!person) person = GetComponent<Person>();
+        if (!person) return;
         TaskWorkFrame();
         PersonFree();
         FailWaitTiemr();
@@ -299,10 +301,16 @@ public class AIBehavior : MonoBehaviour
             }
 
             bool taskAllowed = task.IsEmergency || allowsGeneralWork ||
+                (task is StockpileHaulTask delivery && delivery.IsDelivering) ||
                 (activity == ScheduleActivity.Medical && task.WorkKind == Constants.WorkKind.MedicalCare);
 
             if (!taskAllowed && task.State != Constants.TaskState.succeed && task.State != Constants.TaskState.abort)
             {
+                if (task is StockpileHaulTask)
+                {
+                    CancelTask(task);
+                    continue;
+                }
                 if (task.State == Constants.TaskState.work && !task.IsStop)
                 {
                     task.IsStop = true;
@@ -321,7 +329,8 @@ public class AIBehavior : MonoBehaviour
             }
         }
 
-        if (!allowsGeneralWork && CurrentTask != null && !CurrentTask.IsEmergency)
+        if (!allowsGeneralWork && CurrentTask != null && !CurrentTask.IsEmergency &&
+            !(CurrentTask is StockpileHaulTask activeDelivery && activeDelivery.IsDelivering))
         {
             person.ExecuteState = Constants.PersonExecuteState.Free;
         }
@@ -352,10 +361,16 @@ public class AIBehavior : MonoBehaviour
     {
         for (int num = AITasks.Count - 1; num >= 0; num--)
         {
-            TaskController.Instance.RemoveAITaskImmediate(AITasks[num]);
+            AITask task = AITasks[num];
+            task.AbortSafe();
+            TaskController.Instance?.MainTasks.Remove(task);
+            JobSystem.Instance?.Unregister(task);
+            ReservationManager.Instance?.ReleaseTask(task);
         }
 
         AITasks.Clear();
+        CurrentTask = null;
+        if (person) person.ExecuteState = Constants.PersonExecuteState.Free;
     }
 
 /*   private void OnEnable()

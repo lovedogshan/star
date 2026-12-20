@@ -1,0 +1,24 @@
+.selection-canvas { position: absolute; left: 0; right: 0; top: 0; bottom: 0; color: rgb(238, 241, 244); }
+.selection-inspector {
+    position: absolute; left: 16px; bottom: 16px; height: 320px; max-height: 70%;
+    width: 340px; max-width: 90%; padding: 12px;
+    background-color: rgba(22, 28, 35, 0.98);
+    border-width: 1px; border-color: rgb(79, 99, 114); border-radius: 4px;
+    display: none;
+}
+.selection-header { flex-direction: row; align-items: center; flex-shrink: 0; }
+.selection-title { font-size: 18px; -unity-font-style: bold; flex-grow: 1; white-space: normal; }
+.selection-inspector .selection-close { width: 32px; min-width: 32px; background-color: transparent; font-size: 20px; margin-left: 6px; }
+.selection-details { color: rgb(182, 205, 218); margin-top: 4px; margin-bottom: 8px; white-space: normal; flex-shrink: 0; }
+.selection-content { flex-grow: 1; min-height: 0; }
+.selection-inspector Button {
+    min-height: 32px; flex-shrink: 0; margin-top: 4px; margin-bottom: 4px;
+    padding: 5px 8px; background-color: rgb(48, 65, 77); color: rgb(238, 241, 244); border-width: 0;
+}
+.selection-inspector Button:hover { background-color: rgb(48, 119, 111); }
+.selection-inspector .unity-base-field { min-height: 28px; margin-top: 6px; flex-shrink: 0; }
+.selection-inspector .unity-base-field__label { min-width: 150px; color: rgb(214, 225, 233); }
+.selection-inspector .unity-base-field__input { color: rgb(22, 28, 35); background-color: rgb(228, 233, 237); }
+.selection-row { flex-direction: row; }
+.selection-row Button { flex-grow: 1; margin-right: 4px; }
+.selection-feedback { white-space: normal; color: rgb(235, 207, 145); margin-top: 8px; flex-shrink: 0; }

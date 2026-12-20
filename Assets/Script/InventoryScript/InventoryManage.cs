@@ -16,6 +16,14 @@ public class InventoryManage : MonoBehaviour
     
     // 管理所有正在显示的 UI 界面
     private List<CargoDisplayUI> activeUIs = new List<CargoDisplayUI>();
+    private ShipCargoHold physicalHold;
+    private void Start()
+    {
+        physicalHold = TraderManager.Instance ? TraderManager.Instance.PlayerHold : ShipCargoHold.PlayerHold;
+        if (physicalHold) physicalHold.Changed += RefreshItem;
+        RefreshItem();
+    }
+    private void OnDestroy() { if (physicalHold) physicalHold.Changed -= RefreshItem; if (instance == this) instance = null; }
 
     private void Awake()
     {

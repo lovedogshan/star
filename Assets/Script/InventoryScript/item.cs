@@ -20,6 +20,10 @@ public class item : ScriptableObject
     public bool isSellable;   
     public bool isBuyable; 
 
+    [Header("搬运与堆叠")]
+    [Min(0.01f)] public float unitMass = 1f;
+    [Min(1)] public int stackLimit = 75;
+
     public enum ItemType
     {
         Goods,

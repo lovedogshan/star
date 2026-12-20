@@ -45,7 +45,8 @@ public class Move : MonoBehaviour
     {
         if (rb == null) return;
 
-        Vector2 targetPosition = rb.position + moveInput * moveSpeed * Time.fixedDeltaTime;
+        PersonCarry hands = GetComponent<PersonCarry>();
+        Vector2 targetPosition = rb.position + moveInput * moveSpeed * (hands ? hands.SpeedMultiplier : 1f) * Time.fixedDeltaTime;
         rb.MovePosition(targetPosition);
     }
 

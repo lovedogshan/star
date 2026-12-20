@@ -8,15 +8,12 @@ public class goods : MonoBehaviour
     public Inventory playerInventory;
     public void AddNewItem()
     {
-        InventoryEntry entry = playerInventory.itemList.Find(e => e.itemData == thisItem);
-        if (entry == null)
-        {
-            playerInventory.itemList.Add(new InventoryEntry { itemData = thisItem, count = 1 });
-        }
-        else
-        {
-            entry.count += 1;
-        }
+        // A pickup creates physical cargo at its origin; transport is required to enter the ship inventory.
+        CargoCrate2D stack = GetComponent<CargoCrate2D>();
+        if (stack) return;
+        var definition = thisItem;
+        stack = gameObject.AddComponent<CargoCrate2D>();
+        stack.itemData = definition; stack.quantity = 1; stack.NotifyChanged();
     }
   
 }

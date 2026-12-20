@@ -112,3 +112,17 @@
 }
 
 .command-feedback.error { color: rgb(242, 133, 143); }
+
+.crew-ships-panel { position: absolute; top: 22%; bottom: 16px; right: 14px; width: 660px; max-width: 94%; padding: 12px; background-color: rgb(28, 34, 41); border-width: 1px; border-color: rgb(82, 121, 151); border-radius: 4px; }
+.crew-heading { flex-direction: row; justify-content: space-between; align-items: center; min-height: 32px; }
+.crew-heading Button { height: 30px; color: white; background-color: rgb(49, 69, 81); }
+.crew-body { flex-direction: row; flex-grow: 1; min-height: 0; }
+.crew-ship-list { width: 190px; flex-shrink: 0; margin-right: 12px; }
+.crew-details { flex-grow: 1; min-width: 0; }
+.crew-details > Label { margin-bottom: 8px; }
+.crew-ship-item { min-height: 40px; white-space: normal; color: white; background-color: rgb(49, 59, 70); }
+.crew-ship-item.selected { background-color: rgb(52, 151, 128); }
+.crew-member-row { padding: 6px; margin-top: 4px; background-color: rgb(43, 49, 57); }
+.crew-member-row Label { white-space: normal; color: rgb(238, 241, 244); }
+
+

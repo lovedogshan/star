@@ -12,10 +12,22 @@ public class Slot : MonoBehaviour
     public string slotInfo;
 
     public GameObject iteminslot;
+    private Transaction transaction;
+    private TradeItemSource source;
+
+    public void BindTransaction(Transaction target, TradeItemSource itemSource)
+    {
+        transaction = target;
+        source = itemSource;
+    }
+
     public void ItemOnClicked()
     {
+        if (!slotItem) return;
         InventoryManage.UpdateItemInfo(slotInfo);
-        FindObjectOfType<Transaction>()?.SetSelectedItemID(slotItem.itemID);
+        Transaction target = transaction ? transaction : GetComponentInParent<Transaction>();
+        if (!target) target = FindObjectOfType<Transaction>();
+        if (target) target.SetSelectedItemID(slotItem.itemID, source);
     }
 
     public void SetupSlot(item item)
@@ -31,6 +43,13 @@ public class Slot : MonoBehaviour
         if (slotNum != null) slotNum.text = item.itemHeld.ToString();
         slotInfo = item.itemInfo;
         slotItem = item; 
+        Button button = GetComponent<Button>();
+        if (!button) button = GetComponentInChildren<Button>();
+        if (button)
+        {
+            button.onClick.RemoveListener(ItemOnClicked);
+            button.onClick.AddListener(ItemOnClicked);
+        }
     }
     
 }

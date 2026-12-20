@@ -10,9 +10,14 @@ public sealed class CommandOverlayController : MonoBehaviour
 {
     [SerializeField] private KeyCode toggleKey = KeyCode.Tab;
     [SerializeField] private float targetPickRadius = 0.8f;
+    [SerializeField] private PlayerSpaceshipData playerShips;
+    [SerializeField] private ShipCrewManifest currentCrewShip;
+    private CrewShipsPanel crewPanel;
+    private CrewAssignmentManager crewAssignments;
 
     private readonly Dictionary<ICommand, LineRenderer> markers = new Dictionary<ICommand, LineRenderer>();
     private readonly List<Person> workers = new List<Person>();
+    private readonly List<ICommand> staleMarkers = new List<ICommand>();
     private UIDocument document;
     private VisualElement root;
     private VisualElement overlay;
@@ -31,8 +36,14 @@ public sealed class CommandOverlayController : MonoBehaviour
     private CameraSystem2D cameraSystem;
     private ZonePlacementController zonePlacement;
     private bool bound;
+    private SelectionInspectorController selectionInspector;
+    private SelectionManager selection;
+    public bool IsOpen => isOpen;
+    public Person SelectedWorker => selectedWorker;
     private bool initializationRequested;
     private Coroutine initializationRoutine;
+    private float nextWorkerRefresh;
+    private int lastTaskSignature = int.MinValue;
 
     private void Awake()
     {
@@ -40,6 +51,11 @@ public sealed class CommandOverlayController : MonoBehaviour
         mainCamera = Camera.main;
         cameraSystem = FindObjectOfType<CameraSystem2D>();
         zonePlacement = GetComponent<ZonePlacementController>();
+        selection = GetComponent<SelectionManager>() ?? gameObject.AddComponent<SelectionManager>();
+        selectionInspector = GetComponent<SelectionInspectorController>() ?? gameObject.AddComponent<SelectionInspectorController>();
+        crewAssignments = GetComponent<CrewAssignmentManager>() ?? gameObject.AddComponent<CrewAssignmentManager>();
+        crewAssignments.playerShips = playerShips;
+        crewAssignments.currentShip = currentCrewShip;
     }
 
     private void OnEnable()
@@ -100,7 +116,7 @@ public sealed class CommandOverlayController : MonoBehaviour
         RefreshWorkers();
         RefreshTaskList();
         RefreshMarkers();
-
+        crewPanel?.Tick();
         if (Input.GetMouseButtonDown(0) && !IsPointerOverCommandControls())
         {
             HandleWorldClick();
@@ -134,6 +150,15 @@ public sealed class CommandOverlayController : MonoBehaviour
         BindModeButton("command-prioritize", CommandType.Prioritize);
         BindModeButton("command-emergency", CommandType.Emergency);
         BindModeButton("command-cancel", CommandType.Cancel);
+        crewPanel?.Dispose();
+        crewPanel = new CrewShipsPanel(overlay, crewAssignments);
+        var shipsButton = root.Q<Button>("command-ships");
+        if (shipsButton != null) shipsButton.clicked += () =>
+        {
+            if (zonePlacement && zonePlacement.IsActive) zonePlacement.Cancel();
+            if (zoneDropdown != null) zoneDropdown.style.display = DisplayStyle.None;
+            crewPanel.Toggle();
+        };
         if (zoneButton != null)
         {
             zoneButton.clicked += ToggleZoneMenu;
@@ -141,6 +166,7 @@ public sealed class CommandOverlayController : MonoBehaviour
         root.Q<Button>("command-close").clicked += Close;
         root.Q<Button>("command-next-worker").clicked += SelectNextWorker;
         bound = true;
+        if (selectionInspector == null) selectionInspector = gameObject.AddComponent<SelectionInspectorController>();
         initializationRequested = false;
         RefreshWorkers();
         SelectMode(CommandType.Move);
@@ -149,6 +175,7 @@ public sealed class CommandOverlayController : MonoBehaviour
 
     private void ToggleZoneMenu()
     {
+        crewPanel?.Hide();
         if (zoneDropdown == null)
         {
             return;
@@ -222,12 +249,32 @@ public sealed class CommandOverlayController : MonoBehaviour
         Vector3 world3 = mainCamera.ScreenToWorldPoint(Input.mousePosition);
         Vector2 world = new Vector2(world3.x, world3.y);
         Collider2D[] hits = Physics2D.OverlapCircleAll(world, targetPickRadius);
+        CargoCrate2D clickedCargo = null;
+        foreach (Collider2D hit in hits)
+        {
+            CargoCrate2D candidate = hit.GetComponentInParent<CargoCrate2D>();
+            if (candidate && (!clickedCargo || Vector2.Distance(candidate.transform.position, world) <
+                Vector2.Distance(clickedCargo.transform.position, world))) clickedCargo = candidate;
+        }
+        Zone clickedZone = ZoneManager.Instance ? ZoneManager.Instance.FindAtWorld(world3) : null;
+        CargoInventoryArea clickedArea = null;
+        foreach (var area in CargoInventoryArea.Active) if (area.ContainsPoint(world3)) { clickedArea = area; break; }
         Person clickedPerson = FindPerson(hits);
         if (clickedPerson && clickedPerson.IBehavior)
         {
             selectedWorker = clickedPerson;
+            selection.SelectWorker(clickedPerson);
             RefreshSelectedWorker();
             ShowFeedback("已选择 " + clickedPerson.name, false);
+            return;
+        }
+
+        if (mode == CommandType.Move && (clickedCargo || clickedArea || clickedZone != null))
+        {
+            if (clickedCargo) selection.SelectCargo(clickedCargo);
+            else if (clickedArea) selection.SelectArea(clickedArea);
+            else selection.SelectZone(clickedZone);
+            ShowFeedback("已选择对象，可在左下角查看操作。", false);
             return;
         }
 
@@ -281,22 +328,26 @@ public sealed class CommandOverlayController : MonoBehaviour
 
     private CommandResult TryIssueWork(Collider2D[] hits, bool queued, bool emergency)
     {
+        string failureReason = null;
         for (int i = 0; i < hits.Length; i++)
         {
             MonoBehaviour[] behaviours = hits[i].GetComponentsInParent<MonoBehaviour>(true);
             for (int j = 0; j < behaviours.Length; j++)
             {
-                if (behaviours[j] is ICommandTaskProvider provider &&
-                    provider.TryCreateCommandTask(
+                if (behaviours[j] is ICommandTaskProvider provider)
+                {
+                    if (provider.TryCreateCommandTask(
                         emergency ? CommandType.Emergency : CommandType.Work,
                         selectedWorker,
                         out AITask providedTask,
                         out string reason))
-                {
-                    return CommandSystem.Instance.IssueTask(
+                    {
+                        return CommandSystem.Instance.IssueTask(
                         providedTask, emergency ? CommandType.Emergency : CommandType.Work,
                         emergency ? "紧急工作" : "执行工作",
-                        selectedWorker, queued, true, emergency);
+                            selectedWorker, queued, true, emergency);
+                    }
+                    failureReason = reason;
                 }
 
                 if (behaviours[j] is IConWork work && behaviours[j] is Entity)
@@ -309,7 +360,7 @@ public sealed class CommandOverlayController : MonoBehaviour
             }
         }
 
-        return CommandResult.Failure("该目标尚未提供可执行的工作任务。需要实现 ICommandTaskProvider 或 IConWork。");
+        return CommandResult.Failure(failureReason ?? "这个目标没有可执行的工作。");
     }
 
     private static Person FindPerson(Collider2D[] hits)
@@ -325,6 +376,8 @@ public sealed class CommandOverlayController : MonoBehaviour
 
     private void RefreshWorkers()
     {
+        if (Time.unscaledTime < nextWorkerRefresh && selectedWorker && selectedWorker.IBehavior) return;
+        nextWorkerRefresh = Time.unscaledTime + 0.25f;
         workers.Clear();
         if (TaskController.Instance)
         {
@@ -335,11 +388,13 @@ public sealed class CommandOverlayController : MonoBehaviour
             }
         }
 
+        if (selection && selection.Worker && workers.Contains(selection.Worker)) selectedWorker = selection.Worker;
         if (!selectedWorker || !workers.Contains(selectedWorker))
         {
             selectedWorker = workers.Count > 0 ? workers[0] : null;
             RefreshSelectedWorker();
         }
+        RefreshSelectedWorker();
     }
 
     private void SelectNextWorker()
@@ -354,6 +409,7 @@ public sealed class CommandOverlayController : MonoBehaviour
     private void RefreshSelectedWorker()
     {
         if (selectedLabel != null) selectedLabel.text = selectedWorker ? selectedWorker.name : "未选择员工";
+        if (selection && selectedWorker) selection.SelectWorker(selectedWorker);
     }
 
     private void SelectMode(CommandType commandType)
@@ -372,8 +428,12 @@ public sealed class CommandOverlayController : MonoBehaviour
     private void RefreshTaskList()
     {
         if (taskList == null || !CommandSystem.Instance) return;
-        taskList.Clear();
         IReadOnlyList<ICommand> commands = CommandSystem.Instance.ActiveCommands;
+        int signature = commands.Count;
+        for (int i = 0; i < commands.Count; i++) signature = unchecked(signature * 31 + (commands[i] != null ? commands[i].GetHashCode() : 0));
+        if (signature == lastTaskSignature) return;
+        lastTaskSignature = signature;
+        taskList.Clear();
         for (int i = 0; i < commands.Count; i++)
         {
             ICommand command = commands[i];
@@ -407,16 +467,16 @@ public sealed class CommandOverlayController : MonoBehaviour
     {
         if (!CommandSystem.Instance) return;
         IReadOnlyList<ICommand> commands = CommandSystem.Instance.ActiveCommands;
-        List<ICommand> stale = new List<ICommand>();
+        staleMarkers.Clear();
         foreach (KeyValuePair<ICommand, LineRenderer> pair in markers)
         {
-            if (!Contains(commands, pair.Key)) stale.Add(pair.Key);
+            if (!Contains(commands, pair.Key)) staleMarkers.Add(pair.Key);
         }
 
-        for (int i = 0; i < stale.Count; i++)
+        for (int i = 0; i < staleMarkers.Count; i++)
         {
-            Destroy(markers[stale[i]].gameObject);
-            markers.Remove(stale[i]);
+            Destroy(markers[staleMarkers[i]].gameObject);
+            markers.Remove(staleMarkers[i]);
         }
 
         for (int i = 0; i < commands.Count; i++)
@@ -496,6 +556,7 @@ public sealed class CommandOverlayController : MonoBehaviour
         }
         else
         {
+            crewPanel?.Hide();
             if (zonePlacement != null && zonePlacement.IsActive)
             {
                 zonePlacement.Cancel();
@@ -548,6 +609,7 @@ public sealed class CommandOverlayController : MonoBehaviour
 
     private bool IsPointerOverCommandControls()
     {
+        if (selectionInspector && selectionInspector.IsPointerOverPanel()) return true;
         if (root == null || root.panel == null)
         {
             return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
@@ -560,6 +622,8 @@ public sealed class CommandOverlayController : MonoBehaviour
         while (picked != null)
         {
             if (picked is Button ||
+                picked.name == "selection-inspector" ||
+                picked.name == "command-ships-panel" ||
                 picked.ClassListContains("command-topbar") ||
                 picked.ClassListContains("command-toolbar") ||
                 picked.ClassListContains("command-task-panel"))
@@ -578,6 +642,7 @@ public sealed class CommandOverlayController : MonoBehaviour
         return GameControlManager.Instance != null &&
                GameControlManager.Instance.CurrentMode == GameControlManager.ControlMode.Piloting;
     }
+    private void OnDestroy() { crewPanel?.Dispose(); }
 
     private static string GetModeName(CommandType commandType)
     {
@@ -593,3 +658,4 @@ public sealed class CommandOverlayController : MonoBehaviour
         }
     }
 }
+

@@ -4,6 +4,7 @@ using UnityEngine;
 public class GridMovementDriver : IMovementDriver
 {
     private readonly List<Vector2Int> path = new List<Vector2Int>();
+    private readonly RaycastHit2D[] validationHits = new RaycastHit2D[32];
     private int requestId;
     private bool requestPending;
     private bool requestFailed;
@@ -146,6 +147,11 @@ public class GridMovementDriver : IMovementDriver
         }
 
         Vector2 requestedDelta = next - person.transform.position;
+        if (segment.Region && !segment.Region.AllowsFloorSegment(person.transform.position, next, GetAgentSampleRadius(person)))
+        {
+            person.IsRun = false;
+            return MovementStatus.Failed;
+        }
         person.TryMoveSafely(requestedDelta, out Vector2 actualDelta);
         float distanceAfterMove = Vector2.Distance(person.transform.position, waypoint);
         float progress = distanceBeforeMove - distanceAfterMove;
@@ -425,7 +431,7 @@ public class GridMovementDriver : IMovementDriver
         ContactFilter2D filter = new ContactFilter2D();
         filter.SetLayerMask(Physics2D.AllLayers);
         filter.useTriggers = false;
-        RaycastHit2D[] hits = new RaycastHit2D[32];
+        RaycastHit2D[] hits = validationHits;
         int startIndex = Mathf.Clamp(pathValidationIndex, 0, routePath.Count);
         Vector2 current = startIndex == 0
             ? (Vector2)person.transform.position

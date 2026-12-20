@@ -36,6 +36,11 @@ public class NavigationRegion : MonoBehaviour
     public Transform CoordinateRoot => coordinateRoot ? coordinateRoot : transform;
     public PathGrid Grid => shipGridOwner ? shipGridOwner.ShipGrid : null;
     public bool IsReady => stationGridBaker ? stationGridBaker.IsReady : isReady;
+    public bool HasFloorBoundary => stationGridBaker && stationGridBaker.ConstrainsMovement;
+    public bool AllowsFloorPosition(Vector3 worldPoint, float radius)
+        => !HasFloorBoundary || IsReady && stationGridBaker.ContainsFootprint(worldPoint, radius);
+    public bool AllowsFloorSegment(Vector3 start, Vector3 end, float radius)
+        => !HasFloorBoundary || IsReady && stationGridBaker.AllowsFloorSegment(start, end, radius);
 
     /// <summary>
     /// Tests region ownership independently from walkability. A click may start on

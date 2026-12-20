@@ -18,6 +18,7 @@
                     <ui:Button name="command-prioritize" text="优先" tooltip="提高已有任务优先级，或立即发布工作" class="command-tool" />
                     <ui:Button name="command-emergency" text="紧急" tooltip="紧急任务可越过普通排班" class="command-tool command-danger" />
                     <ui:Button name="command-zone" text="区域" tooltip="划定物资存放区" class="command-tool command-zone-button" />
+                    <ui:Button name="command-ships" text="船只" tooltip="查看拥有的飞船并分配船员上下船" class="command-tool" />
                     <ui:Button name="command-cancel" text="取消" tooltip="点击世界标记取消任务" class="command-tool" />
                 </ui:VisualElement>
                 <ui:Label name="command-feedback" text="" class="command-feedback" />

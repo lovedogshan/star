@@ -10,6 +10,8 @@ using static Constants;
 public class GameManager : MonoBehaviour
 {
     public static GameManager Instance { get; private set; }
+    [SerializeField, Min(30)] private int frameRateLimit = 120;
+    private int previousFrameRate;
 //   public GameMap gameMap = new GameMap();
     public GameValue gameValue = new GameValue();
 //    public GameEnvironment environment;
@@ -24,6 +26,8 @@ public class GameManager : MonoBehaviour
     private void Awake()
     {
         Instance = this;
+        previousFrameRate = Application.targetFrameRate;
+        Application.targetFrameRate = Mathf.Max(30, frameRateLimit);
         /*#if UNITY_EDITOR
                 if (PermanentDataManager.Instance == null)
                 {
@@ -35,6 +39,14 @@ public class GameManager : MonoBehaviour
                 }
         #endif*/
 //       gameMap.TransformMapScale();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance != this) return;
+        if (Application.targetFrameRate == Mathf.Max(30, frameRateLimit))
+            Application.targetFrameRate = previousFrameRate;
+        Instance = null;
     }
 
 /*   void Start()

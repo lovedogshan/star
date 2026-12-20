@@ -33,6 +33,7 @@ public class AITask
     public virtual float EstimatedWorkTime { get; set; }
     public virtual float MaxTravelDistance { get; set; }
     public virtual object ReservationTarget => TaskTargetEntity;
+    public virtual bool CanAssignTo(Person person) => true;
 
 
     public TaskState State { get; set; } = TaskState.unassign;

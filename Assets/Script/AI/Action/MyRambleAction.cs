@@ -6,7 +6,10 @@ public class MyRambleAction : AIAction
 {
     private Person person;
     private Vector3 rambleTarget;
+    private Transform rambleRoot;
+    private NavigationRegion rambleRegion;
     private bool hasRambleTarget;
+    private readonly Collider2D[] rambleHits = new Collider2D[32];
     private float waitingForPathTime;
     private const float MaxRambleWaitTime = 0.75f;
     private const int TargetAttempts = 10;
@@ -50,6 +53,8 @@ public class MyRambleAction : AIAction
 
         if (person.Navigation)
         {
+            if (hasRambleTarget && (person.CurrentRegion != rambleRegion || !rambleRoot))
+                ResetRambleTarget(0f);
             if (!hasRambleTarget)
             {
                 person.RunIntervalTimer -= Time.deltaTime;
@@ -66,7 +71,8 @@ public class MyRambleAction : AIAction
                 }
             }
 
-            MovementStatus status = person.Navigation.Navigate(null, rambleTarget, 0f);
+            Vector3 worldTarget = rambleRoot.TransformPoint(rambleTarget);
+            MovementStatus status = person.Navigation.Navigate(null, worldTarget, 0f, false, 0f, rambleRegion);
             if (status == MovementStatus.Waiting)
             {
                 waitingForPathTime += Time.deltaTime;
@@ -146,6 +152,8 @@ public class MyRambleAction : AIAction
         person.IsRun = false;
         person._getPaths.Clear();
         hasRambleTarget = false;
+        rambleRoot = null;
+        rambleRegion = null;
         waitingForPathTime = 0f;
     }
 
@@ -179,7 +187,9 @@ public class MyRambleAction : AIAction
                 continue;
             }
 
-            rambleTarget = resolvedTarget;
+            rambleRoot = root;
+            rambleRegion = person.CurrentRegion;
+            rambleTarget = root.InverseTransformPoint(resolvedTarget);
             hasRambleTarget = true;
             waitingForPathTime = 0f;
             return true;
@@ -194,10 +204,11 @@ public class MyRambleAction : AIAction
         float radius = ownCollider
             ? Mathf.Max(0.1f, Mathf.Max(ownCollider.bounds.extents.x, ownCollider.bounds.extents.y))
             : 0.2f;
-        Collider2D[] hits = Physics2D.OverlapCircleAll(worldPoint, radius, Physics2D.AllLayers);
-        for (int i = 0; i < hits.Length; i++)
+        if (person.CurrentRegion && !person.CurrentRegion.AllowsFloorPosition(worldPoint, radius)) return false;
+        int hitCount = Physics2D.OverlapCircleNonAlloc(worldPoint, radius, rambleHits, Physics2D.AllLayers);
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider2D hit = hits[i];
+            Collider2D hit = rambleHits[i];
             if (!hit || hit == ownCollider || hit.isTrigger || hit.GetComponentInParent<Person>() == person)
             {
                 continue;
@@ -213,6 +224,8 @@ public class MyRambleAction : AIAction
     {
         person.Navigation.Cancel();
         hasRambleTarget = false;
+        rambleRoot = null;
+        rambleRegion = null;
         waitingForPathTime = 0f;
         person.RunIntervalTimer = Mathf.Max(0f, retryDelay);
     }

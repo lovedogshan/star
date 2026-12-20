@@ -9,6 +9,10 @@ public partial class Person : Animal,IAttacker, IAttacked
 {
     private RoleConfig roleConfig;
     public AIBehavior IBehavior { get; private set; }
+    public void BindBehavior(AIBehavior behaviour)
+    {
+        if (behaviour && behaviour.gameObject == gameObject) IBehavior = behaviour;
+    }
 
     public Shiper shiper;
 
@@ -50,6 +54,9 @@ public partial class Person : Animal,IAttacker, IAttacked
     }
     public NavigationRegion CurrentRegion { get; private set; }
     public int CurrentRegionId => CurrentRegion ? CurrentRegion.RegionId : shiper ? shiper.GetInstanceID() : AITask.AnyRegionId;
+    private Collider2D movementCollider;
+    private readonly RaycastHit2D[] movementHits = new RaycastHit2D[16];
+    private PersonCarry carryComponent;
 
     #region 锟剿讹拷
     public Constants.PersonExecuteState ExecuteState { get; set; } = Constants.PersonExecuteState.Free;
@@ -151,6 +158,8 @@ public partial class Person : Animal,IAttacker, IAttacked
     protected override void Awake()
     {
         base.Awake();
+        movementCollider = GetComponent<Collider2D>();
+        if (!TryGetComponent(out carryComponent)) carryComponent = gameObject.AddComponent<PersonCarry>();
         IBehavior = GetComponent<AIBehavior>();
         Navigation = GetComponent<PersonNavigation>();
         if (!Navigation)
@@ -209,21 +218,21 @@ public partial class Person : Animal,IAttacker, IAttacked
         }
 
         Vector2 direction = desiredDelta / distance;
-        Collider2D movementCollider = GetComponent<Collider2D>();
+        if (!movementCollider) TryGetComponent(out movementCollider);
+        Collider2D collider = movementCollider;
         float safeDistance = distance;
         bool blocked = false;
 
-        if (movementCollider && movementCollider.enabled)
+        if (collider && collider.enabled)
         {
             ContactFilter2D filter = new ContactFilter2D();
             filter.SetLayerMask(Physics2D.AllLayers);
             filter.useTriggers = false;
-            RaycastHit2D[] hits = new RaycastHit2D[16];
-            int hitCount = movementCollider.Cast(direction, filter, hits, distance + 0.01f);
+            int hitCount = collider.Cast(direction, filter, movementHits, distance + 0.01f);
             for (int i = 0; i < hitCount; i++)
             {
-                RaycastHit2D hit = hits[i];
-                if (!hit.collider || hit.collider == movementCollider || hit.collider.isTrigger ||
+                RaycastHit2D hit = movementHits[i];
+                if (!hit.collider || hit.collider == collider || hit.collider.isTrigger ||
                     hit.collider.GetComponentInParent<Person>() == this ||
                     hit.distance <= 0.001f && IsMovingAwayFromCollider(
                         hit.collider,
@@ -331,7 +340,7 @@ public partial class Person : Animal,IAttacker, IAttacked
     {
         get
         {
-            moveSpeedSlowRateTemp = moveSpeedSlowRate - skillUnit.takeLevel * SkillUnit.TakeRate;
+            moveSpeedSlowRateTemp = moveSpeedSlowRate - (skillUnit != null ? skillUnit.takeLevel : 0) * SkillUnit.TakeRate;
             if (moveSpeedSlowRateTemp < 0)
             {
                 moveSpeedSlowRateTemp = 0;
@@ -341,7 +350,8 @@ public partial class Person : Animal,IAttacker, IAttacked
             {
                 moveSpeedSlow = -(MoveSpeed - 1);
             }
-            return moveSpeedSlow;
+            PersonCarry carry = carryComponent;
+            return moveSpeedSlow - (carry ? MoveSpeed * (1f - carry.SpeedMultiplier) : 0f);
         }
     }
 

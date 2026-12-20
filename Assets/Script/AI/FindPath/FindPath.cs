@@ -10,7 +10,9 @@ public class FindPath
     public PathGrid pathGrid;
 
     private List<PathNode> openNodes = new List<PathNode>();
-    private List<PathNode> closeNodes = new List<PathNode>();
+    private readonly HashSet<PathNode> openSet = new HashSet<PathNode>();
+    private readonly HashSet<PathNode> closedSet = new HashSet<PathNode>();
+    private readonly List<PathNode> neighbours = new List<PathNode>(8);
 
     private Stack<PathNode> stackPath = new Stack<PathNode>();
 
@@ -43,8 +45,11 @@ public class FindPath
             };
         }
         openNodes.Clear();
-        closeNodes.Clear();
+        openSet.Clear();
+        closedSet.Clear();
         openNodes.Add(startNode);
+        openSet.Add(startNode);
+        startNode.perice = new Vector2Int(0, GetDistanceNodes(startNode, endNode));
         startNode.Parent = null;
         while (openNodes.Count > 0)
         {
@@ -57,7 +62,8 @@ public class FindPath
                 }
             }
             openNodes.Remove(currentNode);
-            closeNodes.Add(currentNode);
+            openSet.Remove(currentNode);
+            closedSet.Add(currentNode);
             if (Vector2.Distance(pathGrid.PositionFromNode(currentNode),end) <= spaceRange)
             {
                 GenerateStackPath(startNode, currentNode);
@@ -67,19 +73,20 @@ public class FindPath
                 }
                 return true;
             }
-            foreach (var node in pathGrid.GetNeighor(currentNode, temporarilyBlocked))
+            pathGrid.GetNeighboursNonAlloc(currentNode, temporarilyBlocked, neighbours);
+            foreach (var node in neighbours)
             {
-                if (node == null || node.isCollision || closeNodes.Contains(node))
+                if (node == null || node.isCollision || closedSet.Contains(node))
                 {
                     continue;
                 }
                 var periceX = currentNode.perice.x + GetDistanceNodes(currentNode, node);
 
-                if(periceX < node.perice.x || !openNodes.Contains(node))
+                if(periceX < node.perice.x || !openSet.Contains(node))
                 {
                     node.perice = new Vector2Int(periceX, GetDistanceNodes(node, endNode));
                     node.Parent = currentNode;
-                    if(!openNodes.Contains(node))
+                    if(openSet.Add(node))
                     {
                         openNodes.Add(node);
                     }

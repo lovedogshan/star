@@ -34,7 +34,7 @@ public class StorageZone2D : MonoBehaviour
             cargo = other.GetComponentInParent<CargoCrate2D>();
         }
 
-        if (cargo == null || storedCargo.Contains(cargo) || !HasSpace) return;
+        if (cargo == null || cargo.IsCarried || cargo.InventoryArea || cargo.TradeOrder != null || storedCargo.Contains(cargo) || !HasSpace) return;
 
         storedCargo.Add(cargo);
         cargo.StoreIn(this, GetSlotPosition(storedCargo.Count - 1));

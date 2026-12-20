@@ -362,7 +362,7 @@ public sealed class WorkSchedulePanelController : MonoBehaviour
         switch (workKind)
         {
             case WorkKind.Build: return "建造";
-            case WorkKind.Collect: return "采集";
+            case WorkKind.Collect: return "搬运 / 采集";
             case WorkKind.Operation: return "操作";
             case WorkKind.Survival: return "生存";
             case WorkKind.Attack: return "战斗";

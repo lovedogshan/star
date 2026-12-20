@@ -19,6 +19,8 @@ public class AirlockPortal : MonoBehaviour
     private bool isOpen;
     [SerializeField]
     private float cycleDuration = 1.5f;
+    // Dock passages walk across their world-space gap; EVA airlocks retain their cycle.
+    public bool WalkThrough { get; private set; }
 
     public NavigationRegion InteriorRegion => interiorRegion;
     public NavigationRegion ExteriorRegion => exteriorRegion;
@@ -27,6 +29,43 @@ public class AirlockPortal : MonoBehaviour
     public bool IsOperational => isOperational;
     public bool IsOpen => isOpen;
     public float CycleDuration => Mathf.Max(0f, cycleDuration);
+    public void Configure(NavigationRegion from, NavigationRegion to, Transform fromPoint, Transform toPoint)
+    { interiorRegion = from; exteriorRegion = to; interiorPoint = fromPoint; exteriorPoint = toPoint; }
+    public void SetOperational(bool value) { isOperational = value; }
+    public void SetWalkThrough(bool value) { WalkThrough = value; }
+
+    public MovementStatus WalkStep(Transform actor, NavigationRegion destination, float speed, float deltaTime)
+    {
+        if (!WalkThrough || !isOperational || !actor || !destination ||
+            destination != interiorRegion && destination != exteriorRegion) return MovementStatus.Failed;
+        Vector3 exit = GetExitPosition(destination.RegionId);
+        Vector2 delta = Vector2.ClampMagnitude((Vector2)(exit - actor.position), Mathf.Max(0f, speed * deltaTime));
+        var person = actor.GetComponent<Person>();
+        if (person) person.TryMoveSafely(delta, out _);
+        else
+        {
+            var body = actor.GetComponent<Collider2D>();
+            float length = delta.magnitude;
+            if (body && body.enabled && length > .00001f)
+            {
+                var filter = new ContactFilter2D(); filter.SetLayerMask(Physics2D.AllLayers); filter.useTriggers = false;
+                int hits = body.Cast(delta / length, filter, walkHits, length + .01f);
+                for (int i = 0; i < hits; i++)
+                    if (walkHits[i].collider && !walkHits[i].collider.transform.IsChildOf(actor))
+                        length = Mathf.Min(length, Mathf.Max(0f, walkHits[i].distance - .01f));
+                delta = delta.normalized * length;
+            }
+            actor.position += (Vector3)delta;
+        }
+        if (Vector2.Distance(actor.position, exit) > .001f) return MovementStatus.Running;
+        // Only ownership changes here. Never assign the actor's position to the exit.
+        actor.SetParent(destination.CoordinateRoot, true);
+        if (person) person.SetCurrentRegion(destination);
+        var carry = actor.GetComponent<PersonCarry>();
+        if (carry && carry.Cargo) carry.Cargo.SetRegion(destination);
+        return MovementStatus.Arrived;
+    }
+    private readonly RaycastHit2D[] walkHits = new RaycastHit2D[32];
 
     private void OnEnable()
     {
@@ -64,7 +103,7 @@ public class AirlockPortal : MonoBehaviour
             return false;
         }
 
-        bool enteringExterior = exteriorRegion && exteriorRegion.RegionId == destinationRegionId;
+        bool enteringExterior = exteriorRegion && exteriorRegion.RegionId == destinationRegionId && exteriorRegion.Domain == NavigationDomain.ExteriorSpace;
         return !enteringExterior || person.EvaCapability && person.EvaCapability.CanEva;
     }
 
@@ -111,6 +150,8 @@ public class AirlockPortal : MonoBehaviour
 
     public static bool CanTravel(Person person, int fromRegionId, int toRegionId)
     {
+        if (!person) return false;
+        if (fromRegionId == toRegionId) return true;
         List<AirlockPortal> route = new List<AirlockPortal>();
         return TryFindRoute(person, fromRegionId, toRegionId, route);
     }

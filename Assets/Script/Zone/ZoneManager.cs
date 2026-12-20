@@ -131,6 +131,11 @@ public sealed class ZoneManager : MonoBehaviour
         return null;
     }
 
+    public void NotifySettingsChanged(Zone zone)
+    {
+        if (zone != null && GetZone(zone.id) == zone) OnZoneSettingsChanged?.Invoke(zone);
+    }
+
     public Zone FindAtWorld(Vector3 worldPosition, float radius = 0.75f)
     {
         float bestDistance = float.PositiveInfinity;
@@ -270,7 +275,8 @@ public sealed class ZoneManager : MonoBehaviour
 
         if (runtimeStockpile)
         {
-            Destroy(runtimeStockpile);
+            if (Application.isPlaying) Destroy(runtimeStockpile);
+            else DestroyImmediate(runtimeStockpile);
         }
     }
 }

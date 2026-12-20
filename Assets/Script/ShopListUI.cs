@@ -11,6 +11,14 @@ public class ShopListUI : MonoBehaviour
     public TMP_Text infoDesc;
     public TMP_Text infoPrice;
     public Transaction transaction;    // 拖入 Transaction 组件
+    private readonly System.Collections.Generic.List<item> displayItems = new System.Collections.Generic.List<item>();
+    private void OnDisable() { CancelInvoke(nameof(Refresh)); }
+    private void OnDestroy() { ClearDisplayItems(); }
+    private void ClearDisplayItems()
+    {
+        foreach (var data in displayItems) if (data) Destroy(data);
+        displayItems.Clear();
+    }
 
     void OnEnable()
     {
@@ -33,7 +41,13 @@ public class ShopListUI : MonoBehaviour
             return;
         }
         
-        foreach (Transform t in content) Destroy(t.gameObject);
+        ClearDisplayItems();
+        for (int i = content.childCount - 1; i >= 0; i--)
+        {
+            Transform child = content.GetChild(i);
+            child.SetParent(null);
+            Destroy(child.gameObject);
+        }
 
         if (TraderManager.Instance == null)
         {
@@ -58,7 +72,7 @@ public class ShopListUI : MonoBehaviour
 
         foreach (var entry in shop.itemList)
         {
-            if (entry.itemData == null) continue;
+            if (entry == null || entry.itemData == null) continue;
             var it = entry.itemData;
 
             var go = Instantiate(itemEntryPrefab, content);
@@ -69,8 +83,10 @@ public class ShopListUI : MonoBehaviour
             {
                 // 使用运行时副本显示数量
                 item runtimeItem = ScriptableObject.Instantiate(it);
+                displayItems.Add(runtimeItem);
                 runtimeItem.itemHeld = entry.count;
                 slotScript.slotID = -1;
+                slotScript.BindTransaction(transaction ? transaction : GetComponentInParent<Transaction>(), TradeItemSource.Shop);
                 slotScript.SetupSlot(runtimeItem);
             }
 
@@ -107,7 +123,7 @@ public class ShopListUI : MonoBehaviour
         if (infoName != null) infoName.text = it.itemName;
         if (infoDesc != null) infoDesc.text = it.itemInfo;
         if (infoPrice != null) infoPrice.text = $"价格：{it.basePrice}";
-        if (transaction != null) transaction.SetSelectedItemID(it.itemID);
+        if (transaction != null) transaction.SetSelectedItemID(it.itemID, TradeItemSource.Shop);
     }
 }
 

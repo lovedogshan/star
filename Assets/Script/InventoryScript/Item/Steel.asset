@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0e1a1cffc0271fa4486c8e0bc05a5e9d, type: 3}
+  m_Name: Steel
+  m_EditorClassIdentifier:
+  itemName: "\u94A2\u6750"
+  itemImage: {fileID: 21300000, guid: cbde97e6ff228b94b8dec831a9b12273, type: 3}
+  itemHeld: 0
+  price: 1
+  itemInfo: "\u7528\u4E8E\u5EFA\u9020\u548C\u751F\u4EA7\u7684\u94A2\u6750\u3002"
+  itemType: 0
+  itemID: steel
+  basePrice: 1
+  isSellable: 1
+  isBuyable: 1
+  unitMass: 1
+  stackLimit: 75

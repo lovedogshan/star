@@ -53,7 +53,11 @@ public sealed class ZoneRenderer : MonoBehaviour
 
         if (zoneObject)
         {
-            Destroy(zoneObject);
+            MeshFilter filter = zoneObject.GetComponent<MeshFilter>();
+            MeshRenderer renderer = zoneObject.GetComponent<MeshRenderer>();
+            if (filter) ReleaseObject(filter.sharedMesh);
+            if (renderer && renderer.sharedMaterial != previewMaterial) ReleaseObject(renderer.sharedMaterial);
+            ReleaseObject(zoneObject);
         }
 
         zoneObjects.Remove(zoneId);
@@ -63,7 +67,7 @@ public sealed class ZoneRenderer : MonoBehaviour
     {
         if (previewObject)
         {
-            Destroy(previewObject);
+            ReleaseObject(previewObject);
             previewObject = null;
         }
     }
@@ -72,7 +76,7 @@ public sealed class ZoneRenderer : MonoBehaviour
         IReadOnlyCollection<Vector2Int> cells, Zone zone, Color color)
     {
         GameObject result = new GameObject(objectName);
-        result.transform.SetParent(transform, false);
+        result.transform.SetParent(zone.region ? zone.region.CoordinateRoot : transform, false);
 
         MeshFilter filter = result.AddComponent<MeshFilter>();
         MeshRenderer renderer = result.AddComponent<MeshRenderer>();
@@ -185,24 +189,31 @@ public sealed class ZoneRenderer : MonoBehaviour
         return material;
     }
 
+    private static void ReleaseObject(UnityEngine.Object obj)
+    {
+        if (!obj) return;
+        if (Application.isPlaying) Destroy(obj);
+        else DestroyImmediate(obj);
+    }
+
     private void OnDestroy()
     {
         foreach (GameObject zoneObject in zoneObjects.Values)
         {
             if (zoneObject)
             {
-                Destroy(zoneObject);
+                ReleaseObject(zoneObject);
             }
         }
 
         if (previewObject)
         {
-            Destroy(previewObject);
+            ReleaseObject(previewObject);
         }
 
         if (previewMaterial)
         {
-            Destroy(previewMaterial);
+            ReleaseObject(previewMaterial);
         }
     }
 }

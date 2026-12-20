@@ -106,6 +106,7 @@ public sealed class ScheduleSystem : MonoBehaviour
 
     private int currentSlot = -1;
     private int currentDay = -1;
+    private float nextTimeSourceSearch;
 
     public static ScheduleSystem Instance { get; private set; }
     public int CurrentSlot => currentSlot < 0 ? 0 : currentSlot;
@@ -206,8 +207,9 @@ public sealed class ScheduleSystem : MonoBehaviour
 
     private void ResolveTimeSource()
     {
-        if (!timeSource)
+        if (!timeSource && Time.unscaledTime >= nextTimeSourceSearch)
         {
+            nextTimeSourceSearch = Time.unscaledTime + 5f;
             timeSource = FindObjectOfType<Timesystem>();
         }
     }

@@ -11,6 +11,7 @@ public class PersonNavigation : MonoBehaviour
     private NavigationRoute route;
     private NavigationTarget activeTarget;
     private int segmentIndex;
+    private Vector3 activeLocalTarget;
 
     public MovementStatus Status { get; private set; } = MovementStatus.Idle;
     public string FailureReason { get; private set; }
@@ -20,10 +21,10 @@ public class PersonNavigation : MonoBehaviour
         person = GetComponent<Person>();
     }
 
-    public MovementStatus Navigate(Transform targetTransform, Vector3 position, float stoppingDistance, bool requiresEva = false, float estimatedWorkTime = 0f)
+    public MovementStatus Navigate(Transform targetTransform, Vector3 position, float stoppingDistance, bool requiresEva = false, float estimatedWorkTime = 0f, NavigationRegion explicitRegion = null)
     {
         Vector3 worldTarget = targetTransform ? targetTransform.position : position;
-        NavigationRegion targetRegion = targetTransform ? targetTransform.GetComponentInParent<NavigationRegion>() : person.CurrentRegion;
+        NavigationRegion targetRegion = explicitRegion ? explicitRegion : targetTransform ? targetTransform.GetComponentInParent<NavigationRegion>() : person.CurrentRegion;
         if (person.CurrentRegion && !person.CurrentRegion.IsReady || targetRegion && !targetRegion.IsReady)
         {
             Status = MovementStatus.Waiting;
@@ -50,6 +51,7 @@ public class PersonNavigation : MonoBehaviour
 
             Cancel();
             activeTarget = target;
+            activeLocalTarget = targetRegion ? targetRegion.CoordinateRoot.InverseTransformPoint(worldTarget) : worldTarget;
             route = newRoute;
             segmentIndex = 0;
         }
@@ -57,6 +59,10 @@ public class PersonNavigation : MonoBehaviour
         if (activeTarget != null && activeTarget.TargetTransform)
         {
             route.Segments[route.Segments.Count - 1].WorldTarget = activeTarget.TargetTransform.position;
+        }
+        else if (activeTarget != null && activeTarget.Region)
+        {
+            route.Segments[route.Segments.Count - 1].WorldTarget = activeTarget.Region.CoordinateRoot.TransformPoint(activeLocalTarget);
         }
 
         if (route == null || segmentIndex >= route.Segments.Count)
@@ -246,7 +252,8 @@ public class PersonNavigation : MonoBehaviour
         return activeTarget.TargetTransform != targetTransform || activeTarget.Region != region || activeTarget.RequiresEva != requiresEva ||
                Mathf.Abs(activeTarget.EstimatedWorkTime - estimatedWorkTime) > 0.01f ||
                Mathf.Abs(activeTarget.StoppingDistance - stoppingDistance) > 0.01f ||
-               (!targetTransform && Vector2.Distance(activeTarget.Position, position) > 0.5f);
+               (!targetTransform && Vector2.Distance(activeLocalTarget,
+                   region ? region.CoordinateRoot.InverseTransformPoint(position) : position) > 0.05f);
     }
 
     private static NavigationSegment CreateSegment(NavigationDomain domain, NavigationRegion region, Vector3 target, float stoppingDistance)

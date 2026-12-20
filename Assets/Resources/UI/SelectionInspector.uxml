@@ -1,0 +1,14 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="SelectionInspector.uss" />
+    <ui:VisualElement name="selection-canvas" class="selection-canvas">
+        <ui:VisualElement name="selection-inspector" class="selection-inspector">
+            <ui:VisualElement class="selection-header">
+                <ui:Label name="selection-title" class="selection-title" />
+                <ui:Button name="selection-close" text="×" tooltip="取消选择（Esc）" class="selection-close" />
+            </ui:VisualElement>
+            <ui:Label name="selection-details" class="selection-details" />
+            <ui:ScrollView name="selection-content" class="selection-content" />
+            <ui:Label name="selection-feedback" class="selection-feedback" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

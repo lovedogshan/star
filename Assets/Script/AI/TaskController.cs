@@ -225,6 +225,8 @@ public class TaskController : MonoBehaviour
             return false;
         }
 
+        if (!task.CanAssignTo(person)) return false;
+
         if (task.ReservationTarget != null && ReservationManager.Instance &&
             !ReservationManager.Instance.TryReserve(person, task.ReservationTarget, task))
         {

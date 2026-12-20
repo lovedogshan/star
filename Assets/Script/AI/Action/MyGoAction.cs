@@ -59,7 +59,8 @@ public class MyGoAction : AIAction
             {
                 ActionState = AIActionState.Fail;
                 person.OldGoAction = null;
-                person.TryOnNull();
+                // Modern navigation reports failure to the task. Its legacy reset teleports
+                // to the parent's origin, which may not even be a valid deck cell.
             }
 
             return;

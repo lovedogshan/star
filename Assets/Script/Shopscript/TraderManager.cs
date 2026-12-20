@@ -1,252 +1,152 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 public enum TransactionResult
 {
-    Success,
-    NotEnoughCurrency,
-    NotEnoughInventorySpace,
-    ItemNotAvailable,
-    InvalidTransaction
+    Success, NotEnoughCurrency, NotEnoughInventorySpace, ItemNotAvailable, InvalidTransaction,
+    OrderCreated, DepotNotConfigured
 }
+
 public class TraderManager : MonoBehaviour
 {
-    public static TraderManager Instance{ get; private set; }
-    
-    [Header("=== 玩家货舱 ===")]
-    public Inventory playerCargo; // 需要在 Inspector 中赋值玩家的 Cargo 数据
-
-    [Header("=== 商店配置 ===")]
-    public Shop currentShop;      // 当前正在交易的商店数据（可以在与不同NPC对话时切换）
-
+    public static TraderManager Instance { get; private set; }
+    [Tooltip("旧资产仅供物品定义查找，不再作为可写库存")]
+    public Inventory playerCargo;
+    public ShipCargoHold playerHold;
+    public Shop currentShop;
+    public ShopTradeDepot currentDepot;
     public List<item> itemDatabase = new List<item>();
-    
     public event Action<TransactionResult> OnTransactionCompleted;
-  
-    void Awake()
+    public event Action OrdersChanged;
+    private readonly List<CargoTradeOrder> orders = new List<CargoTradeOrder>();
+    public IReadOnlyList<CargoTradeOrder> Orders => orders;
+    public string LastReason { get; private set; }
+    public ShipCargoHold PlayerHold => playerHold ? playerHold : ShipCargoHold.PlayerHold;
+    private void Awake()
     {
-        if (Instance == null)
+        if (Instance && Instance != this) { Destroy(gameObject); return; }
+        Instance = this;
+        if (!GetComponent<CargoTransportSystem>()) gameObject.AddComponent<CargoTransportSystem>();
+    }
+    private void OnDestroy() { if (Instance == this) Instance = null; }
+    private void LateUpdate()
+    {
+        int count = orders.Count;
+        for (int i = 0; i < count; i++) orders[i].ReviewPendingChanges();
+    }
+    public void SetShop(ShopTradeDepot depot)
+    { currentDepot = depot; currentShop = depot ? depot.shop : null; RefreshViews(); }
+    public TransactionResult BuyItem(string id, int count) => CreateOrder(id, count, CargoTradeDirection.Buy);
+    public TransactionResult SellItem(string id, int count) => CreateOrder(id, count, CargoTradeDirection.Sell);
+    private TransactionResult Fail(TransactionResult result, string reason) { LastReason = reason; OrdersChanged?.Invoke(); return result; }
+    private TransactionResult CreateOrder(string id, int count, CargoTradeDirection direction)
+    {
+        LastReason = null;
+        if (count <= 0 || string.IsNullOrWhiteSpace(id)) return Fail(TransactionResult.InvalidTransaction, "数量必须为正整数");
+        ShipCargoHold hold = PlayerHold;
+        ShopTradeDepot depot = currentDepot;
+        if (!hold || !depot || !depot.Ready || currentShop != depot.shop)
+            return Fail(TransactionResult.DepotNotConfigured, "请先配置并选择商店出货区、收货区和飞船货舱");
+        if (hold.ship && !hold.ship.IsDocked)
+            return Fail(TransactionResult.InvalidTransaction, "飞船必须先停靠，才能建立装卸交易订单");
+        item definition = GetItemData(id);
+        if (!definition || (direction == CargoTradeDirection.Buy ? !definition.isBuyable : !definition.isSellable))
+            return Fail(TransactionResult.ItemNotAvailable, "该物品不允许交易");
+        float price = (definition.basePrice > 0 ? definition.basePrice : definition.price) * count;
+        if (price < 0 || float.IsNaN(price) || float.IsInfinity(price)) return Fail(TransactionResult.InvalidTransaction, "物品价格无效");
+        var order = new CargoTradeOrder(this, direction, definition, count, price, hold, depot);
+        CargoInventoryArea destination = direction == CargoTradeDirection.Buy ? (CargoInventoryArea)hold : depot.receivingArea;
+        if (direction == CargoTradeDirection.Buy && depot.Stock(id) < count)
+            return Fail(TransactionResult.ItemNotAvailable, $"商店库存不足：需要 {count} 件，可购买 {depot.Stock(id)} 件");
+        if (direction == CargoTradeDirection.Sell && hold.Available(id) < count)
+            return Fail(TransactionResult.ItemNotAvailable,
+                $"船舱可出售数量不足：需要 {count} 件，船舱共有 {hold.Total(id)} 件，可出售 {hold.Available(id)} 件。禁止搬运或已被订单锁定的货物暂不能出售");
+        if (direction == CargoTradeDirection.Buy ? currency.Available < price : depot.money - depot.ReservedMoney < price)
+            return Fail(TransactionResult.NotEnoughCurrency, "买方可用资金不足");
+        if (!destination.TryReserve(definition, id, definition.unitMass, definition.stackLimit, count, order, out var delivery))
+            return Fail(TransactionResult.NotEnoughInventorySpace, "目标区域件数、重量、堆叠空间或物品过滤不满足要求");
+        order.DeliverySpace = delivery;
+        if (direction == CargoTradeDirection.Buy)
         {
-            Instance = this;
-            Debug.Log($"[TraderManager] 单例已初始化。当前对象: {gameObject.name}, 初始商店: {(currentShop != null ? currentShop.name : "无")}");
+            if (!depot.outputArea.TryReserve(definition, id, definition.unitMass, definition.stackLimit, count, order, out var output))
+            { delivery.Dispose(); return Fail(TransactionResult.NotEnoughInventorySpace, "商店出货区空间不足"); }
+            if (!currency.TryReserve(order.Id, price)) { output.Dispose(); delivery.Dispose(); return Fail(TransactionResult.NotEnoughCurrency, "资金预留失败"); }
+            CargoCrate2D stack = Instantiate(depot.cargoPrefab, depot.outputArea.AccessPosition, Quaternion.identity);
+            stack.itemData = definition; stack.quantity = count; stack.SetRegion(depot.outputArea.Region);
+            stack.SetForbidden(false); order.Lock(stack, count);
+            if (!depot.outputArea.TryDeposit(stack, output))
+            {
+                currency.ReleaseReservation(order.Id); output.Dispose(); delivery.Dispose();
+                if (Application.isPlaying) Destroy(stack.gameObject); else DestroyImmediate(stack.gameObject);
+                return Fail(TransactionResult.InvalidTransaction, "出货区备货失败，订单未建立");
+            }
+            output.Dispose();
+            order.ReturnSpace = depot.outputArea.ReserveReturn(order);
+            depot.RemoveStock(id, count);
         }
         else
         {
-            Debug.LogWarning($"[TraderManager] 发现多余的管理器，已销毁: {gameObject.name}");
-            Destroy(gameObject);
-        }
-    }
-    
-    // 购买物品（从NPC到玩家）
-    public TransactionResult BuyItem(string itemID, int quantity)
-    {
-        // 1. 获取物品数据
-        item item = GetItemData(itemID);
-        if (item == null)
-        {
-            Debug.LogError($"[TraderManager] 购买失败：在 ItemDatabase 中找不到 ID 为 '{itemID}' 的物品！请检查 TraderManager 物体上的列表。");
-            return TransactionResult.ItemNotAvailable;
-        }
-
-        if (!item.isBuyable)
-        {
-            Debug.LogError($"[TraderManager] 购买失败：物品 '{item.itemName}' 的 'Is Buyable' 属性未勾选！");
-            return TransactionResult.ItemNotAvailable;
-        }
-
-        // 2. 检查商店是否有足够库存
-        if (currentShop == null)
-        {
-            Debug.LogError("[TraderManager] 购买失败：当前没有活跃的商店数据 (currentShop 为空)！");
-            return TransactionResult.ItemNotAvailable;
-        }
-
-        InventoryEntry shopEntry = currentShop.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-        if (shopEntry == null)
-        {
-            Debug.LogError($"[TraderManager] 购买失败：当前商店 '{currentShop.name}' 并不出售 ID 为 '{itemID}' 的物品！");
-            return TransactionResult.ItemNotAvailable;
-        }
-
-        if (shopEntry.count < quantity)
-        {
-            Debug.LogError($"[TraderManager] 购买失败：商店库存不足！剩余: {shopEntry.count}, 请求: {quantity}");
-            return TransactionResult.ItemNotAvailable;
-        }
-
-        // 3. 计算总价
-        float unitPrice = item.basePrice > 0 ? item.basePrice : item.price; // 优先用 basePrice，没有就用 price
-        float totalCost = unitPrice * quantity;
-        
-        Debug.Log($"[TraderManager] 准备购买：物品={item.itemName}, 单价={unitPrice}, 数量={quantity}, 总价={totalCost}");
-        Debug.Log($"[TraderManager] 扣费前玩家金钱: {currency.Money}");
-
-        if (currency.Money < totalCost)
-        {
-            Debug.LogWarning($"[TraderManager] 购买失败：钱不够！需要: {totalCost}, 当前: {currency.Money}");
-            return TransactionResult.NotEnoughCurrency;
-        }
-
-        // 4. 执行交易
-        currency.Money -= totalCost;
-        Debug.Log($"[TraderManager] 扣费后玩家金钱: {currency.Money}");
-        shopEntry.count -= quantity;
-        
-        // 如果商店库存清空，则移除该项
-        if (shopEntry.count <= 0)
-        {
-            currentShop.itemList.Remove(shopEntry);
-        }
-
-        AddToPlayerInventory(itemID, quantity);
-
-        // 5. 刷新 UI
-        if (InventoryManage.instance != null) InventoryManage.RefreshItem();
-        
-        // 强制刷新两个界面
-        var shopDisplay = FindObjectOfType<ShopDisplayUI>();
-        if (shopDisplay != null) shopDisplay.Refresh();
-        
-        var shopList = FindObjectOfType<ShopListUI>();
-        if (shopList != null) shopList.Refresh();
-
-        OnTransactionCompleted?.Invoke(TransactionResult.Success);
-        return TransactionResult.Success;
-    }
-    
-    public TransactionResult SellItem(string itemID, int quantity)
-    {
-        item item = GetItemData(itemID);
-        if (item == null || !item.isSellable) 
-            return TransactionResult.ItemNotAvailable;
-
-        // 检查玩家是否有足够物品
-        if (!PlayerHasItem(itemID, quantity))
-            return TransactionResult.ItemNotAvailable;
-
-        // 计算收益
-        float totalGain = item.basePrice * quantity;
-
-        // 执行交易
-        currency.Money += totalGain;
-        RemoveFromPlayerInventory(itemID, quantity);
-
-        // 增加商店库存
-        InventoryEntry shopEntry = currentShop.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-        if (shopEntry != null)
-        {
-            shopEntry.count += quantity;
-        }
-        else
-        {
-            // 如果商店原本没有这个物品，卖给它后创建一个新项
-            currentShop.itemList.Add(new InventoryEntry { itemData = item, count = quantity });
-        }
-
-        // 刷新 UI
-        if (InventoryManage.instance != null)
-        {
-            InventoryManage.RefreshItem();
-        }
-        
-        var shopDisplay = FindObjectOfType<ShopDisplayUI>();
-        if (shopDisplay != null) shopDisplay.Refresh();
-        
-        var shopList = FindObjectOfType<ShopListUI>();
-        if (shopList != null) shopList.Refresh();
-
-        OnTransactionCompleted?.Invoke(TransactionResult.Success);
-        return TransactionResult.Success;
-    }
-    
-    // 检查玩家是否有足够物品
-    private bool PlayerHasItem(string itemID, int quantity)
-    {
-        if (playerCargo == null) return false;
-
-        InventoryEntry entry = playerCargo.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-        return entry != null && entry.count >= quantity;
-    }
-
-    // 添加物品到玩家库存
-    private void AddToPlayerInventory(string itemID, int quantity)
-    {
-        if (playerCargo == null) return;
-
-        InventoryEntry entry = playerCargo.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-        if (entry != null)
-        {
-            entry.count += quantity;
-        }
-        else
-        {
-            item itemData = GetItemData(itemID);
-            if (itemData != null)
+            int remaining = count;
+            foreach (CargoCrate2D stack in hold.Stacks)
             {
-                playerCargo.itemList.Add(new InventoryEntry { itemData = itemData, count = quantity });
+                if (remaining <= 0) break;
+                if (!stack || stack.ItemId != id || !stack.IsAvailable) continue;
+                int amount = Mathf.Min(remaining, stack.quantity); order.Lock(stack, amount); remaining -= amount;
             }
+            order.ReturnSpace = hold.ReserveReturn(order);
+            depot.ReservedMoney += price;
         }
+        orders.Add(order); LastReason = "订单已建立，实际交齐后结算"; NotifyOrdersChanged(); RefreshViews();
+        return TransactionResult.OrderCreated;
     }
-
-    // 从玩家库存移除物品
-    private void RemoveFromPlayerInventory(string itemID, int quantity)
+    public void NotifyOrdersChanged()
     {
-        if (playerCargo == null) return;
-
-        InventoryEntry entry = playerCargo.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-        if (entry != null)
-        {
-            entry.count -= quantity;
-            if (entry.count <= 0)
-            {
-                playerCargo.itemList.Remove(entry);
-            }
-        }
+        OrdersChanged?.Invoke(); InventoryManage.RefreshItem();
+        foreach (var selector in FindObjectsOfType<SelectionManager>())
+            if (selector.CargoArea) selector.SelectArea(selector.CargoArea);
     }
-
-    // 获取物品数据 (动态搜索模式：不再依赖手动填写的数据库)
-    public item GetItemData(string itemID)
+    public void CompleteOrder(CargoTradeOrder order)
     {
-        // 1. 先从当前商店里找
-        if (currentShop != null)
-        {
-            var entry = currentShop.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-            if (entry != null) return entry.itemData;
-        }
-
-        // 2. 如果没找到，从玩家货舱里找
-        if (playerCargo != null)
-        {
-            var entry = playerCargo.itemList.Find(e => e.itemData != null && e.itemData.itemID == itemID);
-            if (entry != null) return entry.itemData;
-        }
-
-        // 3. 最后才从手动填写的数据库里找 (作为备选)
-        return itemDatabase.Find(it => it != null && it.itemID == itemID);
+        if (order == null || order.State != CargoTradeState.Completed) return;
+        if (order.Depot) order.Depot.RecordTradeCompleted(order);
+        NotifyOrdersChanged(); RefreshViews(); OnTransactionCompleted?.Invoke(TransactionResult.Success);
     }
-
-    // 获取玩家货币
-    public float GetPlayerCurrency()
+    public int GetPendingPurchaseQuantity(ShopTradeDepot depot, string itemId)
     {
-        return currency.Money;
+        long count = 0;
+        foreach (var order in orders)
+            if (order.IsActive && order.Direction == CargoTradeDirection.Buy && order.Depot == depot &&
+                order.Item && order.Item.itemID == itemId) count += order.Quantity;
+        return (int)Math.Min(int.MaxValue, count);
     }
-
-    // 获取玩家库存
-    public Dictionary<string, int> GetPlayerInventory()
+    public void NotifyShopStockChanged(ShopTradeDepot depot)
     {
-        Dictionary<string, int> inventoryDict = new Dictionary<string, int>();
-        if (playerCargo != null)
-        {
-            foreach (var entry in playerCargo.itemList)
-            {
-                if (entry.itemData != null && entry.count > 0)
-                {
-                    inventoryDict[entry.itemData.itemID] = entry.count;
-                }
-            }
-        }
-        return inventoryDict;
+        if (!depot || currentDepot != depot || currentShop != depot.shop) return;
+        foreach (var view in FindObjectsOfType<ShopDisplayUI>()) view.Refresh();
+        foreach (var view in FindObjectsOfType<ShopListUI>()) view.Refresh();
     }
+    private void RefreshViews()
+    {
+        InventoryManage.RefreshItem();
+        foreach (var view in FindObjectsOfType<ShopDisplayUI>()) view.Refresh();
+        foreach (var view in FindObjectsOfType<ShopListUI>()) view.Refresh();
+    }
+    public bool HasPendingOrders(DockableShip2D ship)
+    {
+        foreach (var order in orders) if (order.IsActive && order.Hold && order.Hold.ship == ship) return true;
+        return false;
+    }
+    public item GetItemData(string id)
+    {
+        if (currentShop)
+            foreach (var entry in currentShop.itemList) if (entry != null && entry.itemData && entry.itemData.itemID == id) return entry.itemData;
+        if (PlayerHold)
+            foreach (var stack in PlayerHold.Stacks) if (stack && stack.ItemId == id && stack.itemData) return stack.itemData;
+        if (playerCargo)
+            foreach (var entry in playerCargo.itemList) if (entry != null && entry.itemData && entry.itemData.itemID == id) return entry.itemData;
+        return itemDatabase.Find(it => it && it.itemID == id);
+    }
+    public float GetPlayerCurrency() => currency.Available;
+    public Dictionary<string, int> GetPlayerInventory() => PlayerHold ? PlayerHold.Snapshot() : new Dictionary<string, int>();
 }

@@ -90,6 +90,10 @@ public class DockableShip2D : MonoBehaviour
     public bool BeginTakeoff()
     {
         if (State != DockState.Docked || dockPoint == null) return false;
+        if (CrewAssignmentManager.BlocksDeparture(this))
+        { Debug.LogWarning("船员正在上下船，请等待完成或取消人员移动后再起飞。", this); return false; }
+        if (TraderManager.Instance && TraderManager.Instance.HasPendingOrders(this))
+        { Debug.LogWarning("存在未完成的交易或退货，请完成交付或退还后再起飞。", this); return false; }
 
         BeginAutomaticControl();
         SetDockedBehaviours(false);

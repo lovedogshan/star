@@ -19,10 +19,19 @@ public class PortalMovementDriver : IMovementDriver
         {
             Cancel(person);
             activePortal = portal;
-            if (ReservationManager.Instance && !ReservationManager.Instance.TryReserve(person, portal))
-            {
-                return MovementStatus.Waiting;
-            }
+        }
+        // Retry while waiting; a failed first attempt must not bypass ownership next frame.
+        if (ReservationManager.Instance && !ReservationManager.Instance.TryReserve(person, portal))
+            return MovementStatus.Waiting;
+
+        if (portal.WalkThrough)
+        {
+            portal.SetOpen(true);
+            MovementStatus walking = portal.WalkStep(person.transform, destination,
+                Mathf.Max(.01f, person.MoveSpeed + person.MoveSpeedSlow), Time.deltaTime);
+            person.IsRun = walking == MovementStatus.Running;
+            if (walking == MovementStatus.Arrived || walking == MovementStatus.Failed) Cancel(person);
+            return walking;
         }
 
         if (destination.Domain == NavigationDomain.ExteriorSpace &&

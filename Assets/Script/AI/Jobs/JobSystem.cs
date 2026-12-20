@@ -270,7 +270,7 @@ public class JobSystem : MonoBehaviour
 
     private bool IsCheapCandidate(Person person, AITask task)
     {
-        if (task == null || task.Person || task.State != TaskState.unassign || task is MyRambleTask)
+        if (task == null || task.Person || task.State != TaskState.unassign || task is MyRambleTask || !task.CanAssignTo(person))
         {
             return false;
         }

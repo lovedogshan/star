@@ -21,6 +21,7 @@ public enum ZonePlacementMode
 [Serializable]
 public sealed class ZoneFilter
 {
+    public bool allowAllItems = true;
     public List<string> allowedCategories = new List<string>();
     public List<string> allowedItemIds = new List<string>();
     public List<string> forbiddenItemIds = new List<string>();
@@ -49,7 +50,7 @@ public sealed class ZoneFilter
             return true;
         }
 
-        return !hasItemWhitelist && !hasCategoryWhitelist;
+        return allowAllItems && !hasItemWhitelist && !hasCategoryWhitelist;
     }
 }
 
@@ -77,6 +78,7 @@ public sealed class ZoneSettings
             mergeSameType = mergeSameType,
             filter = new ZoneFilter
             {
+                allowAllItems = filter.allowAllItems,
                 allowedCategories = new List<string>(filter.allowedCategories),
                 allowedItemIds = new List<string>(filter.allowedItemIds),
                 forbiddenItemIds = new List<string>(filter.forbiddenItemIds),

@@ -20,6 +20,14 @@ public class ShopDisplayUI : MonoBehaviour
     public TMP_Text infoDesc;
     public TMP_Text infoPrice;
     public Transaction transaction;
+    private readonly List<item> displayItems = new List<item>();
+    private void OnDisable() { CancelInvoke(nameof(Refresh)); }
+    private void OnDestroy() { ClearDisplayItems(); }
+    private void ClearDisplayItems()
+    {
+        foreach (var data in displayItems) if (data) Destroy(data);
+        displayItems.Clear();
+    }
 
     private void OnEnable()
     {
@@ -47,6 +55,7 @@ public class ShopDisplayUI : MonoBehaviour
         }
 
         if (slotGrid == null || slotPrefab == null) return;
+        ClearDisplayItems();
 
         // 2. 彻底清空旧格子
         for (int i = slotGrid.transform.childCount - 1; i >= 0; i--)
@@ -60,12 +69,13 @@ public class ShopDisplayUI : MonoBehaviour
         List<InventoryEntry> shopEntries = TraderManager.Instance.currentShop.itemList;
         foreach (var entry in shopEntries)
         {
-            if (entry.itemData == null) continue;
+            if (entry == null || entry.itemData == null) continue;
 
             GameObject newSlot = Instantiate(slotPrefab, slotGrid.transform);
             
             // 创建临时副本显示商店库存
             item runtimeItem = ScriptableObject.Instantiate(entry.itemData);
+            displayItems.Add(runtimeItem);
             runtimeItem.itemHeld = entry.count;
 
             Slot slotScript = newSlot.GetComponent<Slot>();
@@ -73,6 +83,7 @@ public class ShopDisplayUI : MonoBehaviour
             if (slotScript != null)
             {
                 slotScript.slotID = -1; 
+                slotScript.BindTransaction(transaction ? transaction : GetComponentInParent<Transaction>(), TradeItemSource.Shop);
                 slotScript.SetupSlot(runtimeItem);
                 
                 // 绑定点击事件
@@ -104,7 +115,7 @@ public class ShopDisplayUI : MonoBehaviour
         // 告诉交易系统选中了谁
         if (transaction != null)
         {
-            transaction.SetSelectedItemID(it.itemID);
+            transaction.SetSelectedItemID(it.itemID, TradeItemSource.Shop);
         }
     }
 

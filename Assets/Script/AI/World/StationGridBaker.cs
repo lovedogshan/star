@@ -27,6 +27,11 @@ public sealed class StationGridBaker : MonoBehaviour
     private bool includeTriggerObstacles;
     [SerializeField]
     private bool ignorePersons = true;
+    [Header("Moving interior boundary")]
+    [SerializeField, Tooltip("Keep ordinary grid movement on these floors. Portal crossings use their own movement driver.")]
+    private bool constrainMovementToFloor;
+    [SerializeField, Min(0f), Tooltip("Extra half-cell clearance when baking obstacles. Use 0 for narrow ship corridors.")]
+    private float obstacleCellPadding = 0.5f;
 
     private readonly HashSet<Collider2D> floorColliderSet = new HashSet<Collider2D>();
     private Collider2D[] overlapBuffer = new Collider2D[64];
@@ -36,6 +41,7 @@ public sealed class StationGridBaker : MonoBehaviour
     public bool IsBaking => isBaking;
     public bool IsReady => isReady;
     public Transform CoordinateRoot => coordinateRoot ? coordinateRoot : transform;
+    public bool ConstrainsMovement => constrainMovementToFloor;
 
     private void Awake()
     {
@@ -146,6 +152,7 @@ public sealed class StationGridBaker : MonoBehaviour
 
     public bool ContainsFloorPoint(Vector3 worldPoint)
     {
+        if (floorColliders == null) return false;
         Vector2 point = worldPoint;
         for (int i = 0; i < floorColliders.Length; i++)
         {
@@ -157,6 +164,28 @@ public sealed class StationGridBaker : MonoBehaviour
         }
 
         return false;
+    }
+
+    // The union of all floor pieces is tested, so joins between rooms remain passable.
+    public bool ContainsFootprint(Vector3 worldPoint, float radius)
+    {
+        if (!ContainsFloorPoint(worldPoint)) return false;
+        radius = Mathf.Max(0f, radius);
+        for (int i = 0; i < 8; i++)
+        {
+            float angle = i * Mathf.PI * .25f;
+            if (!ContainsFloorPoint(worldPoint + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * radius)) return false;
+        }
+        return true;
+    }
+
+    public bool AllowsFloorSegment(Vector3 start, Vector3 end, float radius)
+    {
+        // Sample the complete step, including concave edges and gaps between floor pieces.
+        int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(start, end) / .15f));
+        for (int i = 0; i <= steps; i++)
+            if (!ContainsFootprint(Vector3.Lerp(start, end, (float)i / steps), radius)) return false;
+        return true;
     }
 
     private void ResolveReferences()
@@ -289,8 +318,8 @@ public sealed class StationGridBaker : MonoBehaviour
         Vector2 worldCenter = CoordinateRoot.TransformPoint(new Vector2(cell.x, cell.y));
         Vector3 scale = CoordinateRoot.lossyScale;
         Vector2 worldSize = new Vector2(
-            Mathf.Abs(scale.x) * (1f + agentRadius * 2f),
-            Mathf.Abs(scale.y) * (1f + agentRadius * 2f));
+            Mathf.Abs(scale.x) * ((obstacleCellPadding + agentRadius) * 2f),
+            Mathf.Abs(scale.y) * ((obstacleCellPadding + agentRadius) * 2f));
         float angle = CoordinateRoot.eulerAngles.z;
         int hitCount = Physics2D.OverlapBoxNonAlloc(
             worldCenter,

@@ -186,6 +186,8 @@ public sealed class ZonePlacementController : MonoBehaviour
 
     private bool IsPointerOverUi()
     {
+        SelectionInspectorController inspector = GetComponent<SelectionInspectorController>();
+        if (inspector && inspector.IsPointerOverPanel()) return true;
         if (EventSystem.current)
         {
             uiHits.Clear();
